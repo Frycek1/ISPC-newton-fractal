@@ -1,0 +1,24 @@
+Fix CLI and kernel bugs, add CMake build, rewrite README
+
+Fixes:
+- _USE_MATH_DEFINES is defined before any standard header, so M_PI exists
+  on MSVC
+- Non-numeric option values no longer crash with an uncaught std::stoi
+  exception; unknown options, missing values and images too large for
+  32-bit pixel indexing are rejected with exit code 1
+- Exit code 1 when the output file cannot be written
+- -i N now runs up to N Newton iterations instead of N-1
+- Image row 0 is the top of the view (maxY), so the image is no longer
+  flipped vertically
+- Root loops and the exponent in complex_pow are uniform, so root lookups
+  are broadcasts instead of gathers (6-18% faster kernel)
+- PPM pixels are written in one call instead of 3 bytes at a time
+- Print the kernel time; removed an unused variable
+
+Build:
+- CMake with native ISPC support (3.19+): kernel compiled for SSE4, AVX2
+  and AVX-512 with runtime dispatch, selectable with FRACTAL_ISPC_TARGETS;
+  position independent ISPC objects so linking works with PIE toolchains;
+  Release build by default
+- .gitignore for build/ and *.ppm
+- README: algorithm, SIMD mapping, build steps, measured kernel times

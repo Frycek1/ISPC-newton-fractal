@@ -1,12 +1,15 @@
-#include <iostream>
-#include <fstream>
+// Must come before any standard header, otherwise MSVC does not define M_PI
+#define _USE_MATH_DEFINES
+#include <cmath>
+#include <chrono>
+#include <climits>
 #include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include "fractal_ispc.h"
-
-#define _USE_MATH_DEFINES
-#include <math.h>
 
 struct CLIOptions {
     int power = 5;
@@ -15,6 +18,7 @@ struct CLIOptions {
     int height = 600;
     std::string outputFile = "fractal.ppm";
     bool help = false;
+    bool invalid = false;
 };
 
 struct View {
@@ -26,12 +30,16 @@ CLIOptions parseCLI(int argc, char** argv);
 void printHelp();
 void calculateRoots(int power, float *rootsRe, float *rootsIm);
 void adjustViewAspect(View& view, unsigned int screenWidth, unsigned int screenHeight);
-void savePPM(const std::string& filename, const uint32_t* buffer, int width, int height);
+bool savePPM(const std::string& filename, const uint32_t* buffer, int width, int height);
 
 int main(int argc, char *argv[]) {
 
     // CLI parsing
     CLIOptions opts = parseCLI(argc, argv);
+    if (opts.invalid) {
+        std::cerr << "Run with --help for usage.\n";
+        return 1;
+    }
     if (opts.help) {
         printHelp();
         return 0;
@@ -52,17 +60,19 @@ int main(int argc, char *argv[]) {
     View view { -5, 5, -5, 5 };
     adjustViewAspect(view, width, height);
 
-    std::vector<uint32_t> imageBuffer(width * height);
+    std::vector<uint32_t> imageBuffer(static_cast<size_t>(width) * height);
 
-            ispc::fractal_ispc(view.minX, view.minY, view.maxX, view.maxY,
-                        width, height,
-                        maxIterations, power,
-                        rootsRe.data(), rootsIm.data(),
-                   imageBuffer.data());
+    // Row 0 of the image is the top, so it starts at maxY and goes down
+    auto start = std::chrono::steady_clock::now();
+    ispc::fractal_ispc(view.minX, view.maxY, view.maxX, view.minY,
+                       width, height,
+                       maxIterations, power,
+                       rootsRe.data(), rootsIm.data(),
+                       imageBuffer.data());
+    std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+    std::cout << "Kernel time: " << elapsed.count() << " ms\n";
 
-    savePPM(opts.outputFile, imageBuffer.data(), width, height);
-
-    return 0;
+    return savePPM(opts.outputFile, imageBuffer.data(), width, height) ? 0 : 1;
 }
 
 CLIOptions parseCLI(int argc, char** argv) {
@@ -71,41 +81,52 @@ CLIOptions parseCLI(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
 
-        if ((arg == "-n" || arg == "--power") && i + 1 < argc) {
-            int val = std::stoi(argv[++i]);
-            if (val > 0) opts.power = val;
-            else opts.help = true;
-        }
-        else if ((arg == "-i" || arg == "--max-iterations") && i + 1 < argc) {
-            int val = std::stoi(argv[++i]);
-            if (val > 0) opts.maxIterations = val;
-            else opts.help = true;
-        }
-        else if ((arg == "-W" || arg == "--width") && i + 1 < argc) {
-            int val = std::stoi(argv[++i]);
-            if (val > 0) opts.width = val;
-            else opts.help = true;
-        }
-        else if ((arg == "-H" || arg == "--height") && i + 1 < argc) {
-            int val = std::stoi(argv[++i]);
-            if (val > 0) opts.height = val;
-            else opts.help = true;
-        }
-        else if ((arg == "-o" || arg == "--output") && i + 1 < argc) {
-            std::string fileName = argv[++i];
-            if (fileName.size() < 4 || fileName.substr(fileName.size() - 4) != ".ppm") {
-                fileName += ".ppm";
+        try {
+            if ((arg == "-n" || arg == "--power") && i + 1 < argc) {
+                int val = std::stoi(argv[++i]);
+                if (val > 0) opts.power = val;
+                else opts.invalid = true;
             }
+            else if ((arg == "-i" || arg == "--max-iterations") && i + 1 < argc) {
+                int val = std::stoi(argv[++i]);
+                if (val > 0) opts.maxIterations = val;
+                else opts.invalid = true;
+            }
+            else if ((arg == "-W" || arg == "--width") && i + 1 < argc) {
+                int val = std::stoi(argv[++i]);
+                if (val > 0) opts.width = val;
+                else opts.invalid = true;
+            }
+            else if ((arg == "-H" || arg == "--height") && i + 1 < argc) {
+                int val = std::stoi(argv[++i]);
+                if (val > 0) opts.height = val;
+                else opts.invalid = true;
+            }
+            else if ((arg == "-o" || arg == "--output") && i + 1 < argc) {
+                std::string fileName = argv[++i];
+                if (fileName.size() < 4 || fileName.substr(fileName.size() - 4) != ".ppm") {
+                    fileName += ".ppm";
+                }
 
-            opts.outputFile = fileName;
+                opts.outputFile = fileName;
+            }
+            else if (arg == "--help") {
+                opts.help = true;
+            }
+            else {
+                std::cerr << "Error: unknown option or missing value: " << arg << "\n";
+                opts.invalid = true;
+            }
+        } catch (const std::exception&) {
+            std::cerr << "Error: '" << argv[i] << "' is not a valid number for " << arg << "\n";
+            opts.invalid = true;
         }
+    }
 
-        else if (arg == "--help") {
-            opts.help = true;
-        }
-        else {
-            opts.help = true;
-        }
+    // The kernel indexes pixels with 32-bit ints
+    if (static_cast<long long>(opts.width) * opts.height > INT_MAX) {
+        std::cerr << "Error: image too large\n";
+        opts.invalid = true;
     }
 
     return opts;
@@ -152,42 +173,39 @@ void adjustViewAspect(View& view, unsigned int screenWidth, unsigned int screenH
     }
 }
 
-void savePPM(const std::string& filename, const uint32_t* buffer, int width, int height)
+bool savePPM(const std::string& filename, const uint32_t* buffer, int width, int height)
 {
     std::ofstream f(filename, std::ios::binary);
-    
+
     if (!f.is_open()) {
         std::cerr << "Error: could not open file '" << filename << "' for writing.\n";
-        return;
+        return false;
     }
 
     f << "P6\n" << width << " " << height << "\n255\n";
 
-    for (int i = 0; i < width * height; ++i)
-    {
+    // Convert 0x00RRGGBB pixels to packed RGB and write them in one call
+    std::vector<unsigned char> rgb(static_cast<size_t>(width) * height * 3);
+    for (size_t i = 0; i < static_cast<size_t>(width) * height; ++i) {
         uint32_t c = buffer[i];
-        unsigned char rgb[3] = {
-            static_cast<unsigned char>((c >> 16) & 0xFF),
-            static_cast<unsigned char>((c >> 8) & 0xFF),
-            static_cast<unsigned char>(c & 0xFF)
-        };
+        rgb[3 * i + 0] = static_cast<unsigned char>((c >> 16) & 0xFF);
+        rgb[3 * i + 1] = static_cast<unsigned char>((c >> 8) & 0xFF);
+        rgb[3 * i + 2] = static_cast<unsigned char>(c & 0xFF);
+    }
+    f.write(reinterpret_cast<const char*>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
 
-        f.write(reinterpret_cast<char*>(rgb), 3);
-
-        if (!f) { 
-            std::cerr << "Error: failed writing pixel data to file '" << filename << "'.\n";
-            return;
-        }
+    if (!f) {
+        std::cerr << "Error: failed writing pixel data to file '" << filename << "'.\n";
+        return false;
     }
 
     f.close();
 
-    if (!f) { 
+    if (!f) {
         std::cerr << "Error: failed closing file '" << filename << "'.\n";
-    } else {
-        std::cout << "Image successfully saved: " << filename << "\n";
+        return false;
     }
+
+    std::cout << "Image successfully saved: " << filename << "\n";
+    return true;
 }
-
-
-

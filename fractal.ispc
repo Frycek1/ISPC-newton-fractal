@@ -1,4 +1,3 @@
-
 typedef float<2> complex; // [0] = re, [1] = im
 
 // Complex numbers operations
@@ -25,10 +24,10 @@ inline complex complex_div(complex a, complex b) {
                       (a[1] * b[0] - a[0] * b[1]) / denominator};
     return result;
 }
-inline complex complex_pow(complex z, int power) {
+inline complex complex_pow(complex z, uniform int power) {
     complex result = {1.0f, 0.0f};
     complex base = z;
-    int exp = power;
+    uniform int exp = power;
     while (exp > 0) {
         if (exp & 1) {
             result = complex_mul(result, base);
@@ -44,7 +43,7 @@ inline complex complex_pow(complex z, int power) {
 static inline int<2> fractal(varying complex c_start, uniform float rootsRe[], uniform float rootsIm[], uniform int power, uniform int maxIterations) {
     complex z = c_start;
     const uniform float epsilon_sq = 0.001f * 0.001f;
-    for (int i = 1; i < maxIterations; ++i) {
+    for (int i = 1; i <= maxIterations; ++i) {
         
         // f(z) = z^n - 1
         // f'(z) = n * z^(n-1)
@@ -63,7 +62,7 @@ static inline int<2> fractal(varying complex c_start, uniform float rootsRe[], u
         complex fraction = complex_div(fz, fz_derivative); 
         complex z_new = complex_sub(z, fraction);
 
-        for (int j = 0; j < power; ++j){
+        for (uniform int j = 0; j < power; ++j){
             float dr = z_new[0] - rootsRe[j];
             float di = z_new[1] - rootsIm[j];
 
@@ -83,7 +82,7 @@ static inline int<2> fractal(varying complex c_start, uniform float rootsRe[], u
     result[0] = 0;
     result[1] = maxIterations;
     float min_dist = 1e20f;
-    for (int j = 0; j < power; ++j){
+    for (uniform int j = 0; j < power; ++j){
         float dr = z[0] - rootsRe[j];
         float di = z[1] - rootsIm[j];
         float dist_sq = dr * dr + di * di; 
@@ -102,10 +101,10 @@ static inline unsigned int get_color(int rootIndex, int iterations, uniform int 
     float hue = rootIndex * hueStep;
     float saturation = 1.0f;
     
-    // Logarthmic color scaling
+    // Logarithmic color scaling
     //float normIter = 1.0f - log((float)iterations + 1.0f) / log((float)maxIterations + 1.0f);
 
-    // Squared color scaling
+    // Square root color scaling
     float normIter = 1 - sqrt((float)iterations / (float)maxIterations);
     float value = iterations >= maxIterations ? 0.0f : normIter;
     
@@ -133,7 +132,6 @@ static inline unsigned int get_color(int rootIndex, int iterations, uniform int 
     int r_8 = (int)((r_prime + m) * 255);
     int g_8 = (int)((g_prime + m) * 255);
     int b_8 = (int)((b_prime + m) * 255);
-    int a_8 = 255;
     int rgba = (r_8 << 16) | (g_8 << 8) | b_8;
     return rgba;
 }
